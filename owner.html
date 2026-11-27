@@ -141,6 +141,10 @@ details.admin-section{background:rgba(5,22,38,.58);border:1px solid var(--line);
 <div class="row">
 <button class="btn" onclick="document.getElementById('adminGalleryFiles').click()">+ Upload Photo / Video</button>
 <input id="adminGalleryFiles" type="file" accept="image/*,video/*" multiple hidden onchange="uploadAdminGallery(this.files)">
+<label class="muted" style="display:flex;align-items:center;gap:8px;margin:0">Photo size
+<select id="galleryImageSize" style="min-width:150px"><option value="0">Original</option><option value="2560">Extra Large · 2560px</option><option value="1920">Large · 1920px</option><option value="1280" selected>Medium · 1280px</option><option value="900">Small · 900px</option><option value="600">Compact · 600px</option></select></label>
+<label class="muted" style="display:flex;align-items:center;gap:8px;margin:0">Photo quality
+<input id="galleryImageQuality" type="range" min="60" max="95" step="5" value="85" style="width:110px;min-width:110px;padding:0"></label>
 <button class="btn homebtn" onclick="loadAdminGallery()">Refresh Gallery</button>
 </div>
 <p id="galleryAdminMsg" class="muted" style="margin-top:10px"></p>
@@ -467,19 +471,35 @@ async function deleteAdminGallery(id,path){
     await loadAdminGallery();
   }catch(e){console.error(e);if(msg)msg.textContent="Delete failed: "+(e?.message||e);alert("Delete failed. Please try again.");}
 }
+async function resizeGalleryPhoto(file,maxSide,quality){
+  if(!maxSide)return file;
+  const bitmap=await createImageBitmap(file);
+  const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+  const width=Math.max(1,Math.round(bitmap.width*scale));
+  const height=Math.max(1,Math.round(bitmap.height*scale));
+  if(scale===1 && file.type==="image/webp")return file;
+  const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext("2d",{alpha:false});
+  ctx.drawImage(bitmap,0,0,width,height);bitmap.close?.();
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Photo resize failed")), "image/webp",quality));
+  return blob;
+}
 async function uploadAdminGallery(files){
   if(!files||!files.length)return;
   if(!(await initDB()))return;
-  const msg=document.getElementById("galleryAdminMsg"); if(msg)msg.textContent="Uploading...";
+  const msg=document.getElementById("galleryAdminMsg"); if(msg)msg.textContent="Preparing and uploading...";
+  const maxSide=Number(document.getElementById("galleryImageSize")?.value||0);
+  const quality=Number(document.getElementById("galleryImageQuality")?.value||85)/100;
   let ok=0;
   for(const file of Array.from(files)){
     if(file.size>100*1024*1024){alert(file.name+" is larger than 100 MB and was skipped.");continue}
     if(!file.type.startsWith("image/")&&!file.type.startsWith("video/"))continue;
     const mediaType=file.type.startsWith("video/")?"video":"image";
-    const ext=(file.name.split(".").pop()||"bin").toLowerCase();
-    const path=new Date().toISOString().slice(0,10)+"/"+crypto.randomUUID()+"."+ext;
     try{
-      const up=await db.storage.from("daivik-service-gallery").upload(path,file,{contentType:file.type,upsert:false});
+      const uploadFile=mediaType==="image"?await resizeGalleryPhoto(file,maxSide,quality):file;
+      const ext=mediaType==="image"?(uploadFile===file?(file.name.split(".").pop()||"img").toLowerCase():"webp"):(file.name.split(".").pop()||"bin").toLowerCase();
+      const path=new Date().toISOString().slice(0,10)+"/"+crypto.randomUUID()+"."+ext;
+      const up=await db.storage.from("daivik-service-gallery").upload(path,uploadFile,{contentType:uploadFile.type||file.type,upsert:false});
       if(up.error)throw up.error;
       const pub=db.storage.from("daivik-service-gallery").getPublicUrl(path);
       const ins=await db.from("daivik_service_gallery").insert({title:file.name.replace(/\.[^.]+$/,""),media_type:mediaType,file_url:pub.data.publicUrl,storage_path:path});
