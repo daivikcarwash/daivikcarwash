@@ -138,6 +138,30 @@ details.admin-section{background:rgba(5,22,38,.58);border:1px solid var(--line);
 </details>
 
 <details class="admin-section">
+<summary>Customer Database <span class="section-count" id="crmCount">0</span></summary>
+<div class="section-body">
+<p class="muted">Admin-only customer records. Same mobile number keeps one customer profile; each visit is saved in service history.</p>
+<div class="row">
+<input id="crmName" placeholder="Customer Name">
+<input id="crmMobile" inputmode="numeric" placeholder="Mobile Number">
+<input id="crmAddress" placeholder="Address">
+<input id="crmVehicle" placeholder="Vehicle Number">
+<select id="crmVehicleType"><option value="">Vehicle Type</option><option>Hatchback</option><option>Sedan</option><option>SUV</option><option>Other</option></select>
+<input id="crmModel" placeholder="Vehicle Model">
+<input id="crmServiceDate" type="date">
+<input id="crmServiceType" placeholder="Service Type">
+<input id="crmAmount" type="number" min="0" step="0.01" placeholder="Amount ₹">
+<input id="crmRemarks" placeholder="Remarks">
+<button class="btn" onclick="saveCRMCustomer()">+ Save Customer / Service</button>
+<button class="btn homebtn" onclick="clearCRMForm()">Clear</button>
+</div>
+<p id="crmMsg" class="muted" style="margin-top:10px"></p>
+<input id="crmSearch" placeholder="Search name or mobile" oninput="renderCRMCustomers()" style="width:100%;margin:8px 0">
+<div id="crmList" style="margin-top:12px"><p class="muted">Loading customer database...</p></div>
+</div>
+</details>
+
+<details class="admin-section">
 <summary>Service Gallery <span class="section-count" id="galleryCount">0</span></summary>
 <div class="section-body">
 <p class="muted">Yahan se aap real Daivik service ki photos aur videos upload kar sakte ho. Ye files customer website ke Service Gallery me automatically dikhengi.</p>
@@ -204,7 +228,7 @@ async function login(){
     appEl.style.display="block";
     document.getElementById("adminLogout").style.display="inline-block";
     setMsg("Secure Admin verified ✓ Loading dashboard...");
-    await Promise.all([loadOrders(),loadMonthlyOrders(),loadOwnerStaff(),loadCustomerAccounts()]);
+    await Promise.all([loadOrders(),loadMonthlyOrders(),loadOwnerStaff(),loadCustomerAccounts(),loadCRMCustomers()]);
     setMsg("Admin ready ✓");
   }catch(e){appEl.style.display="none";setMsg(e.message||"Admin login failed.",true)}
 }
@@ -228,6 +252,66 @@ async function ensureAdminSession(){
 }
 
 
+let crmCustomers=[];
+function crmMessage(t,error=false){const el=document.getElementById("crmMsg");if(el){el.textContent=t;el.className="muted "+(error?"error":"ok")}}
+function clearCRMForm(){["crmName","crmMobile","crmAddress","crmVehicle","crmVehicleType","crmModel","crmServiceDate","crmServiceType","crmAmount","crmRemarks"].forEach(id=>{const el=document.getElementById(id);if(el)el.value=""})}
+async function loadCRMCustomers(){
+  try{
+    await ensureAdminSession();
+    const {data,error}=await db.from("daivik_crm_customers").select("*,daivik_crm_service_history(*)").order("created_at",{ascending:false});
+    if(error)throw error;
+    crmCustomers=data||[];
+    renderCRMCustomers();
+  }catch(e){crmMessage("Customer database load failed: "+(e.message||e),true)}
+}
+function renderCRMCustomers(){
+  const box=document.getElementById("crmList");if(!box)return;
+  const q=(document.getElementById("crmSearch")?.value||"").trim().toLowerCase();
+  const rows=crmCustomers.filter(c=>(c.full_name||"").toLowerCase().includes(q)||(c.mobile||"").includes(q));
+  const count=document.getElementById("crmCount");if(count)count.textContent=String(crmCustomers.length);
+  if(!rows.length){box.innerHTML='<p class="muted">No matching customers yet.</p>';return}
+  box.innerHTML=rows.map(c=>{
+    const history=Array.isArray(c.daivik_crm_service_history)?c.daivik_crm_service_history:[];
+    return '<div class="order"><b>'+esc(c.full_name)+'</b> · '+esc(c.mobile)+'<br><span class="muted">'+esc(c.address||"")+' · '+esc(c.vehicle_number||"")+' '+esc(c.vehicle_type||"")+' '+esc(c.vehicle_model||"")+'</span><br><b>Service history ('+history.length+')</b>'+
+      (history.sort((a,b)=>String(b.service_date).localeCompare(String(a.service_date))).map(h=>'<div class="muted" style="padding:6px 0;border-top:1px solid var(--line)">'+esc(h.service_date)+' · '+esc(h.service_type)+' · '+esc(h.vehicle||"")+' · ₹'+esc(h.amount)+'<br>'+esc(h.remarks||"")+'</div>').join("")||'<p class="muted">No service visits recorded.</p>')+
+      '<button class="btn homebtn" onclick="editCRMCustomer(\''+c.id+'\')">Edit Profile</button></div>';
+  }).join("");
+}
+async function saveCRMCustomer(){
+  try{
+    await ensureAdminSession();
+    const name=document.getElementById("crmName").value.trim();
+    const mobile=document.getElementById("crmMobile").value.replace(/\D/g,"");
+    if(!name||mobile.length<10){crmMessage("Enter customer name and valid mobile number.",true);return}
+    const profile={full_name:name,mobile,address:document.getElementById("crmAddress").value.trim(),vehicle_number:document.getElementById("crmVehicle").value.trim(),vehicle_type:document.getElementById("crmVehicleType").value,vehicle_model:document.getElementById("crmModel").value.trim(),updated_at:new Date().toISOString()};
+    const normalized=mobile;
+    const found=await db.from("daivik_crm_customers").select("id").eq("normalized_mobile",normalized).maybeSingle();
+    if(found.error)throw found.error;
+    let customerId=found.data?.id;
+    if(customerId){
+      const upd=await db.from("daivik_crm_customers").update(profile).eq("id",customerId);if(upd.error)throw upd.error;
+    }else{
+      const ins=await db.from("daivik_crm_customers").insert(profile).select("id").single();if(ins.error)throw ins.error;customerId=ins.data.id;
+    }
+    const serviceType=document.getElementById("crmServiceType").value.trim();
+    if(serviceType){
+      const hist=await db.from("daivik_crm_service_history").insert({customer_id:customerId,service_date:document.getElementById("crmServiceDate").value||new Date().toISOString().slice(0,10),service_type:serviceType,vehicle:profile.vehicle_number,amount:Number(document.getElementById("crmAmount").value||0),remarks:document.getElementById("crmRemarks").value.trim(),source:"manual"});
+      if(hist.error)throw hist.error;
+    }
+    clearCRMForm();crmMessage("Customer saved successfully ✓");await loadCRMCustomers();
+  }catch(e){crmMessage("Save failed: "+(e.message||e),true)}
+}
+function editCRMCustomer(id){
+  const c=crmCustomers.find(x=>x.id===id);if(!c)return;
+  document.getElementById("crmName").value=c.full_name||"";
+  document.getElementById("crmMobile").value=c.mobile||"";
+  document.getElementById("crmAddress").value=c.address||"";
+  document.getElementById("crmVehicle").value=c.vehicle_number||"";
+  document.getElementById("crmVehicleType").value=c.vehicle_type||"";
+  document.getElementById("crmModel").value=c.vehicle_model||"";
+  document.getElementById("crmServiceType").value="";
+  crmMessage("Profile loaded. Save Customer / Service to update profile and optionally add a new service visit.");
+}
 async function loadOrders(){
   if(!(await initDB()))return;
   const {data,error}=await db.from("daivik_car_wash_orders").select("*").order("created_at",{ascending:false});
