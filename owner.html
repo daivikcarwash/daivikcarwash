@@ -59,6 +59,7 @@ details.admin-section{background:rgba(5,22,38,.58);border:1px solid var(--line);
 <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Admin password" onkeydown="if(event.key==='Enter')login()">
 <button class="btn" onclick="login()">Open Admin</button>
 <button class="btn homebtn" onclick="sendAdminPasswordReset()">Set / Reset Password</button>
+<div id="recoveryBox" style="display:none;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px"><strong>Set a new Admin password</strong><input id="newAdminPassword" type="password" autocomplete="new-password" minlength="8" placeholder="New password (minimum 8 characters)"><input id="confirmAdminPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm new password"><button class="btn" onclick="saveNewAdminPassword()">Save New Password</button></div>
 <button class="btn danger" id="adminLogout" style="display:none" onclick="logoutAdmin()">Logout</button>
 </div>
 <p id="msg" class="muted"></p>
@@ -198,6 +199,9 @@ async function initDB(){
     const u=html.match(/const\s+SUPABASE_URL\s*=\s*["']([^"']+)["']/);
     if(!m||!u)throw new Error("Supabase configuration not found.");
     db=supabase.createClient(u[1],m[1]);
+    db.auth.onAuthStateChange((event,session)=>{if(event==="PASSWORD_RECOVERY"||(session&&location.hash.includes("type=recovery"))){const box=document.getElementById("recoveryBox");if(box)box.style.display="block";setMsg("Recovery link verified. Enter and confirm your new password.");}});
+    const {data:{session}}=await db.auth.getSession();
+    if(session&&location.hash.includes("type=recovery")){document.getElementById("recoveryBox").style.display="block";setMsg("Recovery link verified. Enter and confirm your new password.");}
     return true;
   }catch(e){
     setMsg("Could not connect to Supabase: "+e.message,true);
@@ -231,6 +235,21 @@ async function login(){
     await Promise.all([loadOrders(),loadMonthlyOrders(),loadOwnerStaff(),loadCustomerAccounts(),loadCRMCustomers()]);
     setMsg("Admin ready ✓");
   }catch(e){appEl.style.display="none";setMsg(e.message||"Admin login failed.",true)}
+}
+async function saveNewAdminPassword(){
+  if(!(await initDB()))return;
+  const password=document.getElementById("newAdminPassword").value;
+  const confirm=document.getElementById("confirmAdminPassword").value;
+  if(password.length<8){setMsg("Password must be at least 8 characters.",true);return}
+  if(password!==confirm){setMsg("Passwords do not match.",true);return}
+  const {data:{session},error:sessionError}=await db.auth.getSession();
+  if(sessionError||!session){setMsg("Recovery session missing or expired. Request a fresh reset link and open it only once.",true);return}
+  const {error}=await db.auth.updateUser({password:password});
+  if(error){setMsg("Password update failed: "+error.message,true);return}
+  document.getElementById("recoveryBox").style.display="none";
+  document.getElementById("adminPassword").value=password;
+  history.replaceState(null,"",location.pathname+location.search);
+  setMsg("Password updated successfully. Tap Open Admin to continue.");
 }
 async function sendAdminPasswordReset(){
   if(!(await initDB()))return;
