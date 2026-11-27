@@ -55,8 +55,11 @@ details.admin-section{background:rgba(5,22,38,.58);border:1px solid var(--line);
 <p class="muted">Owner control centre · Orders · Payments · Status · Reports</p>
 <div class="row">
 <a class="btn homebtn" href="index.html">Main Website</a>
-<span class="pin-wrap"><input id="pin" type="password" inputmode="numeric" placeholder="Owner PIN" onkeydown="if(event.key==='Enter')login()"><button type="button" class="pin-toggle" id="pinToggle" aria-label="Show PIN" title="Show PIN" onclick="togglePinVisibility()">👁</button></span>
+<input id="adminEmail" type="email" autocomplete="username" value="daivikcarwash@gmail.com" placeholder="Admin email" onkeydown="if(event.key==='Enter')login()">
+<input id="adminPassword" type="password" autocomplete="current-password" placeholder="Admin password" onkeydown="if(event.key==='Enter')login()">
 <button class="btn" onclick="login()">Open Admin</button>
+<button class="btn homebtn" onclick="sendAdminPasswordReset()">Set / Reset Password</button>
+<button class="btn danger" id="adminLogout" style="display:none" onclick="logoutAdmin()">Logout</button>
 </div>
 <p id="msg" class="muted"></p>
 </div>
@@ -160,7 +163,7 @@ details.admin-section{background:rgba(5,22,38,.58);border:1px solid var(--line);
 </div>
 
 <script>
-const OWNER_PIN="7906199445";
+let adminSession=null;
 let db=null,orders=[],monthlyOrders=[],ownerStaff=[],channelStarted=false,monthlyChannelStarted=false;
 
 async function initDB(){
@@ -178,27 +181,50 @@ async function initDB(){
   }
 }
 function setMsg(t,error=false){const el=document.getElementById("msg");el.textContent=t;el.className="muted "+(error?"error":"ok")}
-function togglePinVisibility(){
-  const input=document.getElementById("pin"),button=document.getElementById("pinToggle");
-  const show=input.type==="password";
-  input.type=show?"text":"password";
-  button.textContent=show?"🙈":"👁";
-  button.setAttribute("aria-label",show?"Hide PIN":"Show PIN");
-  button.title=show?"Hide PIN":"Show PIN";
+async function requireDaivikAdmin(){
+  const {data:{session},error}=await db.auth.getSession();
+  if(error||!session)throw new Error("Please sign in again.");
+  const {data:{user},error:userError}=await db.auth.getUser();
+  if(userError||!user||user.app_metadata?.role!=="admin")throw new Error("This account is not authorized as Daivik Admin.");
+  adminSession=session;
+  return user;
 }
 async function login(){
-  const pinEl=document.getElementById("pin");
+  const email=document.getElementById("adminEmail")?.value.trim();
+  const password=document.getElementById("adminPassword")?.value||"";
   const appEl=document.getElementById("app");
-  if(!pinEl||!appEl)return;
-  if(pinEl.value!==OWNER_PIN){setMsg("Invalid owner PIN.",true);return}
-  appEl.style.display="block";
-  setMsg("Connecting to Daivik Admin...");
+  if(!email||!password){setMsg("Enter Admin email and password.",true);return}
+  setMsg("Verifying secure Admin login...");
   try{
     if(!(await initDB()))return;
-    setMsg("Admin connected ✓ Loading orders...");
+    const {error}=await db.auth.signInWithPassword({email,password});
+    if(error)throw error;
+    const user=await requireDaivikAdmin();
+    if(user.email?.toLowerCase()!=="daivikcarwash@gmail.com")throw new Error("This email is not the configured Admin account.");
+    appEl.style.display="block";
+    document.getElementById("adminLogout").style.display="inline-block";
+    setMsg("Secure Admin verified ✓ Loading dashboard...");
     await Promise.all([loadOrders(),loadMonthlyOrders(),loadOwnerStaff(),loadCustomerAccounts()]);
     setMsg("Admin ready ✓");
-  }catch(e){console.error(e);setMsg("Admin opened, but data loading failed: "+(e?.message||e),true)}
+  }catch(e){appEl.style.display="none";setMsg(e.message||"Admin login failed.",true)}
+}
+async function sendAdminPasswordReset(){
+  if(!(await initDB()))return;
+  const email=document.getElementById("adminEmail")?.value.trim()||"daivikcarwash@gmail.com";
+  const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:"https://daivikcarwash.github.io/daivikcarwash/owner.html"});
+  if(error){setMsg("Password reset email failed: "+error.message,true);return}
+  setMsg("Password reset link sent. Check inbox and Spam for "+email+".");
+}
+async function logoutAdmin(){
+  if(db)await db.auth.signOut();
+  adminSession=null;
+  document.getElementById("app").style.display="none";
+  document.getElementById("adminLogout").style.display="none";
+  setMsg("Admin logged out.");
+}
+async function ensureAdminSession(){
+  if(!db||!adminSession)throw new Error("Admin session required.");
+  return await requireDaivikAdmin();
 }
 
 
@@ -310,7 +336,7 @@ async function setStatus(id,status){
   if(statusSelect)statusSelect.disabled=true;
   try{
     const {data,error}=await db.functions.invoke("owner-update-order-status",{
-      body:{password:OWNER_PIN,order_id:id,status}
+      body:{order_id:id,status}
     });
     if(error){
       let detail=error.message||"Function request failed";
@@ -456,9 +482,7 @@ async function loadAdminGallery(){
 }
 async function deleteAdminGallery(id,path){
   if(!confirm("Delete this photo/video from Service Gallery?"))return;
-  const pin=prompt("Enter Admin PIN to delete:");
-  if(pin===null)return;
-  if(pin!==OWNER_PIN){alert("Invalid Admin PIN.");return}
+  try{await ensureAdminSession()}catch(e){alert(e.message);return}
   const msg=document.getElementById("galleryAdminMsg"); if(msg)msg.textContent="Deleting...";
   try{
     if(path){
