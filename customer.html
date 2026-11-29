@@ -652,7 +652,8 @@ const MONTHLY_PACKAGES={
 "SUV Premium ₹2399":{name:"SUV — Premium",price:2399,visits:4,mode:"weekly"},
 "Bike Regular ₹499":{name:"Bike — Regular",price:499,visits:4,mode:"weekly"},
 "Bike Premium ₹699":{name:"Bike — Premium ⭐",price:699,visits:4,mode:"weekly"},
-"Daily Morning Exterior Dusting ₹500":{name:"Daily Morning Exterior Dusting",price:500,visits:26,mode:"daily"}
+"Daily Morning Exterior Dusting ₹800":{name:"Daily Morning Exterior Dusting — Monthly",price:800,visits:26,mode:"daily"},
+"Daily Morning Exterior Dusting Yearly ₹7200":{name:"Daily Morning Exterior Dusting — Yearly",price:7200,visits:312,mode:"daily",billing:"yearly"}
 };
 function getMonthlyKey(){return new URLSearchParams(location.search).get("monthly")}
 function formatScheduleDate(v){return new Date(v+"T12:00:00").toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric",weekday:"short"})}
@@ -673,7 +674,7 @@ function buildMonthlySchedule(start,pack,time){
 function showMonthlyBooking(){
  const key=getMonthlyKey(),pack=MONTHLY_PACKAGES[key]; if(!pack)return;
  $("monthlyBooking").classList.remove("hidden");
- $("monthlySelected").innerHTML="<b>"+pack.name+"</b><strong style='float:right;color:var(--gold);font-size:18px'>₹"+pack.price+" / month</strong><div class='muted' style='margin-top:6px'>"+(pack.mode==="daily"?"Up to 26 morning services":"4 services in the month")+"</div>";
+ $("monthlySelected").innerHTML="<b>"+pack.name+"</b><strong style='float:right;color:var(--gold);font-size:18px'>₹"+pack.price+(pack.billing==="yearly"?" / year":" / month")+"</strong><div class='muted' style='margin-top:6px'>"+(pack.mode==="daily"?(pack.billing==="yearly"?"26 visits/month • ₹600/month equivalent":"Up to 26 morning services/month"):"4 services in the month")+"</div>";
  $("mDate").min=new Date().toISOString().split("T")[0]; $("mDate").value=$("mDate").min;
  $("monthlyBooking").scrollIntoView({behavior:"smooth"});
 }
