@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Daivik Customer Database</title><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#061425;--navy2:#0b2139;--panel:#0d2944;--panel2:#102f4d;--gold:#d4af37;--gold2:#b89022;--white:#f7f9fc;--muted:#9eafc2;--line:rgba(255,255,255,.12);--green:#46b97a;--red:#d66b6b}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#04101f,#08213a 55%,#061728);color:var(--white);font:14px 'DM Sans',Arial,sans-serif;min-height:100vh}.wrap{max-width:1400px;margin:auto;padding:22px}.top,.card{background:linear-gradient(145deg,rgba(16,47,77,.97),rgba(9,32,54,.97));border:1px solid var(--line);border-radius:17px;padding:20px;margin-bottom:15px;box-shadow:0 16px 45px #0003}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}h1{font:700 clamp(25px,4vw,36px) Georgia,serif;margin:0;color:var(--gold)}h2{font:700 21px Georgia;margin:0 0 14px}p{line-height:1.6}.muted{color:var(--muted);font-size:12px;line-height:1.55}.btn{border:0;border-radius:9px;background:linear-gradient(135deg,var(--gold),var(--gold2));color:#101e2b;padding:11px 15px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block}.btn.secondary{background:#173a59;color:#fff;border:1px solid #365875}.btn.danger{background:#8f3737;color:#fff}.btn.small{padding:7px 10px;font-size:12px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat{background:#071d32;border:1px solid var(--line);border-radius:12px;padding:15px}.stat small{color:var(--muted)}.stat b{display:block;font-size:26px;color:var(--gold);margin-top:6px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:6px}.field label{font-size:12px;color:var(--muted)}input,select,textarea{width:100%;min-width:0;padding:11px 12px;border-radius:9px;border:1px solid #3c5973;background:#071b2e;color:#fff;font:14px Arial}textarea{min-height:75px;resize:vertical}.actions,.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.toolbar input{flex:1;min-width:220px}.customer{border:1px solid var(--line);background:#081f35;border-radius:13px;padding:16px;margin:10px 0}.customer-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.customer h3{margin:0 0 5px;font-size:17px}.pill{display:inline-block;border:1px solid #8d742d;color:#f0d36b;background:#4d3e141c;border-radius:30px;padding:4px 9px;font-size:11px}.history{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.visit{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}.visit:last-child{border-bottom:0}.visit b{color:#fff}.visit .muted{margin-top:3px}.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}.hidden{display:none!important}#msg{margin:10px 0}.ok{color:#87e3ae}.err{color:#ff9292}.section-title{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+@media(max-width:700px){.wrap{padding:12px}.stats{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}.top,.card{padding:16px}.visit{flex-direction:column}.toolbar input{min-width:100%}}
+</style></head><body><main class="wrap">
+<header class="top"><div><h1>DAIVIK DOORSTEP</h1><div class="muted">Customer Database · Complete Service Records</div></div><div class="actions"><a class="btn secondary" href="owner.html">← Back to Admin</a><button class="btn secondary" onclick="loadAll()">Refresh Data</button></div></header>
+<div class="card"><div class="stats"><div class="stat"><small>Total Customers</small><b id="totalCustomers">0</b></div><div class="stat"><small>Total Wash Visits</small><b id="totalVisits">0</b></div><div class="stat"><small>Total Service Revenue</small><b id="totalRevenue">₹0</b></div><div class="stat"><small>Last 30 Days Visits</small><b id="recentVisits">0</b></div></div><p id="msg" class="muted">Verifying Admin session…</p></div>
+<div class="card"><div class="section-title"><h2 id="customerFormTitle">Add New Customer</h2><span class="pill">Admin Only</span></div>
+<div class="grid">
+<div class="field"><label>Customer Name *</label><input id="name" placeholder="Full name"></div>
+<div class="field"><label>Mobile Number *</label><input id="mobile" inputmode="numeric" placeholder="10-digit mobile"></div>
+<div class="field"><label>Address</label><input id="address" placeholder="Customer address"></div>
+<div class="field"><label>Vehicle Number</label><input id="vehicleNumber" placeholder="e.g. UK08 AB 1234"></div>
+<div class="field"><label>Vehicle Type</label><select id="vehicleType"><option value="">Select vehicle type</option><option>Hatchback</option><option>Sedan</option><option>Mid-Size SUV</option><option>Large SUV</option><option>Bike</option><option>Other</option></select></div>
+<div class="field"><label>Vehicle Model</label><input id="vehicleModel" placeholder="e.g. Hyundai i10"></div>
+<div class="field" style="grid-column:1/-1"><label>Customer Remarks / Notes</label><textarea id="customerRemarks" placeholder="Any important customer details"></textarea></div>
+</div><div class="form-actions"><button class="btn" onclick="saveCustomer()">Save Customer</button><button class="btn secondary" onclick="clearCustomerForm()">Clear Form</button><span id="customerMsg" class="muted"></span></div></div>
+<div class="card"><div class="section-title"><h2 id="visitFormTitle">Add Wash / Service Entry</h2><span class="pill">Every visit saved in history</span></div>
+<div class="grid">
+<div class="field"><label>Select Customer *</label><select id="visitCustomer"><option value="">Select customer</option></select></div>
+<div class="field"><label>Wash Date *</label><input id="serviceDate" type="date"></div>
+<div class="field"><label>Service Given *</label><select id="serviceType"><option value="">Select service</option><option>Interior Refresh</option><option>Exterior Foam Wash</option><option>Complete Car Wash</option><option>Deep Cleaning + Foam Wash</option><option>Premium Spa + Body Wax</option><option>Daily Morning Exterior Dusting</option><option>Bike Wash</option><option>Other</option></select></div>
+<div class="field"><label>Amount Received (₹)</label><input id="amount" type="number" min="0" step="0.01" placeholder="Amount"></div>
+<div class="field"><label>Vehicle at This Visit</label><input id="visitVehicle" placeholder="Vehicle number / model"></div>
+<div class="field"><label>Payment / Visit Notes</label><input id="visitRemarks" placeholder="Paid / Pending / special notes"></div>
+</div><div class="form-actions"><button class="btn" onclick="saveVisit()">Save Wash Entry</button><button class="btn secondary" onclick="clearVisitForm()">Clear Entry</button><span id="visitMsg" class="muted"></span></div></div>
+<div class="card"><div class="section-title"><h2>All Customer Records</h2><button class="btn secondary" onclick="exportCSV()">Export Customer + Wash History CSV</button></div><div class="toolbar"><input id="search" placeholder="Search customer, mobile, vehicle number or model…" oninput="renderCustomers()"><select id="sort" onchange="renderCustomers()" style="max-width:190px"><option value="new">Newest Customers</option><option value="name">Name A–Z</option><option value="visits">Most Visits</option></select></div><div id="customerList" style="margin-top:12px"><div class="empty">Loading records…</div></div></div>
+</main>
+<script>
+let db=null,customers=[],editingCustomerId=null,editingVisitId=null;
+const $=id=>document.getElementById(id);
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>"₹"+(Number(v)||0).toLocaleString("en-IN");
+function message(id,t,error=false){$(id).textContent=t;$(id).className="muted "+(error?"err":"ok")}
+function dateText(s){return s?new Date(s+"T00:00:00").toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}):"—"}
+async function init(){
+ try{
+  const html=await fetch("customer.html",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Booking config unavailable");return r.text()});
+  const u=html.match(/const\s+SUPABASE_URL\s*=\s*["']([^"']+)["']/),k=html.match(/const\s+SUPABASE_KEY\s*=\s*["']([^"']+)["']/);
+  if(!u||!k)throw Error("Supabase config missing");
+  db=supabase.createClient(u[1],k[1]);
+  const {data:{session},error}=await db.auth.getSession();
+  if(error||!session)throw Error("Admin session nahi mili. Pehle Admin panel mein login karein.");
+  const {data:{user},error:userError}=await db.auth.getUser();
+  if(userError||!user||user.app_metadata?.role!=="admin"||user.email?.toLowerCase()!=="daivikcarwash@gmail.com")throw Error("Access denied. Ye page sirf Daivik Admin ke liye hai.");
+  $("serviceDate").value=today();
+  await loadAll();message("msg","Secure Admin session verified ✓ Customer database ready.");
+ }catch(e){message("msg",e.message||String(e),true);$("customerList").innerHTML='<div class="empty">Admin login required. <a href="owner.html">Go to Admin Login</a></div>'}
+}
+async function loadAll(){
+ if(!db)return;
+ try{
+  const {data,error}=await db.from("daivik_crm_customers").select("*,daivik_crm_service_history(*)").order("created_at",{ascending:false});
+  if(error)throw error;
+  customers=(data||[]).map(c=>({...c,daivik_crm_service_history:c.daivik_crm_service_history||[]}));
+  updateStats();fillCustomerSelect();renderCustomers();
+ }catch(e){message("msg","Database load failed: "+e.message,true)}
+}
+function updateStats(){
+ const visits=customers.flatMap(c=>c.daivik_crm_service_history||[]);
+ const cutoff=new Date();cutoff.setDate(cutoff.getDate()-30);const cutoffStr=cutoff.toISOString().slice(0,10);
+ $("totalCustomers").textContent=customers.length;$("totalVisits").textContent=visits.length;
+ $("totalRevenue").textContent=money(visits.reduce((s,v)=>s+(Number(v.amount)||0),0));
+ $("recentVisits").textContent=visits.filter(v=>v.service_date>=cutoffStr).length;
+}
+function fillCustomerSelect(){
+ const current=$("visitCustomer").value;
+ $("visitCustomer").innerHTML='<option value="">Select customer</option>'+customers.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.full_name)+' · '+esc(c.mobile)+'</option>').join("");
+ if(current&&customers.some(c=>c.id===current))$("visitCustomer").value=current;
+}
+function renderCustomers(){
+ const q=$("search").value.trim().toLowerCase(),sort=$("sort").value;
+ let rows=customers.filter(c=>[c.full_name,c.mobile,c.vehicle_number,c.vehicle_model,c.address].some(v=>String(v||"").toLowerCase().includes(q)));
+ rows.sort((a,b)=>sort==="name"?a.full_name.localeCompare(b.full_name):sort==="visits"?(b.daivik_crm_service_history.length-a.daivik_crm_service_history.length):String(b.created_at).localeCompare(String(a.created_at)));
+ if(!rows.length){$("customerList").innerHTML='<div class="empty">No customer records found.</div>';return}
+ $("customerList").innerHTML=rows.map(c=>{
+  const hs=[...(c.daivik_crm_service_history||[])].sort((a,b)=>String(b.service_date).localeCompare(String(a.service_date)));
+  const total=hs.reduce((s,h)=>s+(Number(h.amount)||0),0);
+  return '<article class="customer"><div class="customer-head"><div><h3>'+esc(c.full_name)+'</h3><div class="muted">'+esc(c.mobile)+' · '+esc(c.address||"")+'</div><div class="muted">'+esc(c.vehicle_number||"")+' · '+esc(c.vehicle_type||"")+' · '+esc(c.vehicle_model||"")+'</div><div class="muted">Customer notes: '+esc(c.remarks||"—")+'</div></div><div class="actions"><span class="pill">'+hs.length+' wash visit(s)</span><span class="pill">Total '+money(total)+'</span><button class="btn small secondary" onclick="editCustomer(\''+c.id+'\')">Edit Profile</button><button class="btn small danger" onclick="deleteCustomer(\''+c.id+'\')">Delete</button><button class="btn small" onclick="selectForVisit(\''+c.id+'\')">+ Add Wash</button></div></div><div class="history"><b>Wash / Service History</b>'+(hs.length?hs.map(h=>'<div class="visit"><div><b>'+dateText(h.service_date)+' · '+esc(h.service_type)+'</b><div class="muted">'+esc(h.vehicle||"")+' · '+money(h.amount)+' · '+esc(h.remarks||"")+'</div></div><div class="actions"><button class="btn small secondary" onclick="editVisit(\''+h.id+'\')">Edit</button><button class="btn small danger" onclick="deleteVisit(\''+h.id+'\')">Delete</button></div></div>').join(""):'<div class="muted" style="padding:10px 0">No wash entry yet.</div>')+'</div></article>';
+ }).join("");
+}
+async function saveCustomer(){
+ const name=$("name").value.trim(),mobile=$("mobile").value.replace(/\D/g,"");
+ if(!name||mobile.length<10){message("customerMsg","Name aur valid mobile number zaroori hai.",true);return}
+ const payload={full_name:name,mobile:mobile,address:$("address").value.trim(),vehicle_number:$("vehicleNumber").value.trim(),vehicle_type:$("vehicleType").value,vehicle_model:$("vehicleModel").value.trim(),remarks:$("customerRemarks").value.trim(),updated_at:new Date().toISOString()};
+ try{
+  if(editingCustomerId){
+   const {error}=await db.from("daivik_crm_customers").update(payload).eq("id",editingCustomerId);if(error)throw error;
+  }else{
+   const found=await db.from("daivik_crm_customers").select("id").eq("normalized_mobile",mobile).maybeSingle();if(found.error)throw found.error;
+   if(found.data){const {error}=await db.from("daivik_crm_customers").update(payload).eq("id",found.data.id);if(error)throw error}
+   else{const {error}=await db.from("daivik_crm_customers").insert(payload);if(error)throw error}
+  }
+  clearCustomerForm();message("customerMsg","Customer profile saved ✓");await loadAll();
+ }catch(e){message("customerMsg","Save failed: "+e.message,true)}
+}
+function editCustomer(id){
+ const c=customers.find(x=>x.id===id);if(!c)return;editingCustomerId=id;$("customerFormTitle").textContent="Edit Customer Profile";
+ $("name").value=c.full_name||"";$("mobile").value=c.mobile||"";$("address").value=c.address||"";$("vehicleNumber").value=c.vehicle_number||"";$("vehicleType").value=c.vehicle_type||"";$("vehicleModel").value=c.vehicle_model||"";$("customerRemarks").value=c.remarks||"";
+ window.scrollTo({top:0,behavior:"smooth"});message("customerMsg","Profile loaded. Update fields and Save Customer.");
+}
+function clearCustomerForm(){editingCustomerId=null;$("customerFormTitle").textContent="Add New Customer";["name","mobile","address","vehicleNumber","vehicleType","vehicleModel","customerRemarks"].forEach(id=>$(id).value="");message("customerMsg","")}
+function selectForVisit(id){$("visitCustomer").value=id;window.scrollTo({top:$("visitFormTitle").getBoundingClientRect().top+window.scrollY-20,behavior:"smooth"})}
+async function saveVisit(){
+ const customerId=$("visitCustomer").value,date=$("serviceDate").value,service=$("serviceType").value;
+ if(!customerId||!date||!service){message("visitMsg","Customer, wash date aur service select karein.",true);return}
+ const customer=customers.find(c=>c.id===customerId);const payload={customer_id:customerId,service_date:date,service_type:service,vehicle:$("visitVehicle").value.trim()||customer?.vehicle_number||customer?.vehicle_model||"",amount:Number($("amount").value||0),remarks:$("visitRemarks").value.trim(),source:"manual"};
+ try{
+  const result=editingVisitId?await db.from("daivik_crm_service_history").update(payload).eq("id",editingVisitId):await db.from("daivik_crm_service_history").insert(payload);
+  if(result.error)throw result.error;
+  clearVisitForm();message("visitMsg","Wash / service entry saved in database ✓");await loadAll();
+ }catch(e){message("visitMsg","Entry save failed: "+e.message,true)}
+}
+function editVisit(id){
+ let found=null;for(const c of customers){found=(c.daivik_crm_service_history||[]).find(h=>h.id===id);if(found)break}
+ if(!found)return;editingVisitId=id;$("visitFormTitle").textContent="Edit Wash / Service Entry";$("visitCustomer").value=found.customer_id;$("serviceDate").value=found.service_date||today();$("serviceType").value=found.service_type||"";$("amount").value=found.amount||0;$("visitVehicle").value=found.vehicle||"";$("visitRemarks").value=found.remarks||"";
+ window.scrollTo({top:$("visitFormTitle").getBoundingClientRect().top+window.scrollY-20,behavior:"smooth"});message("visitMsg","Entry loaded. Save Wash Entry to update it.");
+}
+function clearVisitForm(){editingVisitId=null;$("visitFormTitle").textContent="Add Wash / Service Entry";$("serviceDate").value=today();["visitCustomer","serviceType","amount","visitVehicle","visitRemarks"].forEach(id=>$(id).value="");message("visitMsg","")}
+async function deleteVisit(id){if(!confirm("Is wash entry ko permanently delete karein?"))return;const {error}=await db.from("daivik_crm_service_history").delete().eq("id",id);if(error){message("msg","Delete failed: "+error.message,true);return}await loadAll();message("msg","Wash entry deleted ✓")}
+async function deleteCustomer(id){const c=customers.find(x=>x.id===id);if(!c||!confirm(c.full_name+" aur unki saari service history permanently delete ho jayegi. Continue?"))return;const {error}=await db.from("daivik_crm_customers").delete().eq("id",id);if(error){message("msg","Delete failed: "+error.message,true);return}await loadAll();message("msg","Customer and linked service history deleted ✓")}
+function exportCSV(){
+ const rows=[["Customer","Mobile","Address","Vehicle Number","Vehicle Type","Vehicle Model","Service Date","Service","Amount","Remarks"]];
+ customers.forEach(c=>(c.daivik_crm_service_history||[]).forEach(h=>rows.push([c.full_name,c.mobile,c.address,c.vehicle_number,c.vehicle_type,c.vehicle_model,h.service_date,h.service_type,h.amount,h.remarks])));
+ const csv=rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="daivik-customer-database.csv";a.click();URL.revokeObjectURL(a.href);
+}
+init();
+</script></body></html>
