@@ -196,7 +196,7 @@ function toggleMonthlyPackageFields(){
  if(active)updateMonthlyPlanChoices();
 }
 function updateMonthlyPlanPricing(){
- const plan=monthlyPlanOptions[Number($("monthlyPlan").value)];
+ const selectedPlan=$("monthlyPlan").value;const plan=selectedPlan===""?null:monthlyPlanOptions[Number(selectedPlan)];
  const active=$("serviceType").value==="Monthly Package";
  if(!active)return;
  if(!plan){$("monthlyPriceText").textContent="Select a package for this customer's vehicle type.";return}
