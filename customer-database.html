@@ -37,7 +37,10 @@
 <div class="grid">
 <div class="field"><label>Select Customer *</label><select id="visitCustomer"><option value="">Select customer</option></select></div>
 <div class="field"><label>Wash Date *</label><input id="serviceDate" type="date"></div>
-<div class="field"><label>Service Given *</label><select id="serviceType"><option value="">Select service</option><option>Interior Refresh</option><option>Exterior Foam Wash</option><option>Complete Car Wash</option><option>Deep Cleaning + Foam Wash</option><option>Premium Spa + Body Wax</option><option>Daily Morning Exterior Dusting</option><option>Bike Wash</option><option>Other</option></select></div>
+<div class="field"><label>Service Given *</label><select id="serviceType" onchange="toggleMonthlyPackageFields()"><option value="">Select service</option><option>Monthly Package</option><option>Interior Refresh</option><option>Exterior Foam Wash</option><option>Complete Car Wash</option><option>Deep Cleaning + Foam Wash</option><option>Premium Spa + Body Wax</option><option>Daily Morning Exterior Dusting</option><option>Bike Wash</option><option>Other</option></select></div>
+<div class="field hidden" id="monthlyPlanField"><label>Monthly Package (website pricing) *</label><select id="monthlyPlan" onchange="updateMonthlyPlanPricing()"><option value="">Loading website packages…</option></select></div>
+<div class="field hidden" id="monthlyDiscountField"><label>Discount (₹)</label><input id="monthlyDiscount" type="number" min="0" step="0.01" value="0" placeholder="Discount amount" oninput="updateMonthlyPlanPricing()"></div>
+<div class="field hidden" id="monthlyPriceSummary" style="grid-column:1/-1"><div class="muted" id="monthlyPriceText">Select a monthly package to calculate the final amount.</div></div>
 <div class="field"><label>Amount Received (₹)</label><input id="amount" type="number" min="0" step="0.01" placeholder="Amount"></div>
 <div class="field"><label>Vehicle at This Visit</label><input id="visitVehicle" placeholder="Vehicle number / model"></div>
 <div class="field"><label>Payment / Visit Notes</label><input id="visitRemarks" placeholder="Paid / Pending / special notes"></div>
@@ -45,7 +48,7 @@
 <div class="card"><div class="section-title"><h2>All Customer Records</h2><div class="actions"><button class="btn danger" id="bulkDeleteBtn" onclick="deleteSelectedCustomers()" disabled>Delete Selected (0)</button><button class="btn secondary" onclick="exportCSV()">Export Customer + Wash History CSV</button></div></div><div class="selectbar"><label><input id="selectAll" type="checkbox" style="width:auto" onchange="toggleSelectAll(this.checked)"> Select all visible customers</label><span class="muted" id="selectedCount">0 selected</span></div><div class="toolbar"><input id="search" placeholder="Search customer, mobile, vehicle number or model…" oninput="renderCustomers()"><select id="sort" onchange="renderCustomers()" style="max-width:190px"><option value="new">Newest Customers</option><option value="name">Name A–Z</option><option value="visits">Most Visits</option></select></div><div id="customerList" style="margin-top:12px"><div class="empty">Loading records…</div></div></div>
 </main>
 <script>
-let db=null,customers=[],editingCustomerId=null,editingVisitId=null,followups=[],editingFollowupId=null;const selectedCustomers=new Set();
+let db=null,customers=[],editingCustomerId=null,editingVisitId=null,followups=[],editingFollowupId=null,monthlyPlanOptions=[];const selectedCustomers=new Set();
 const $=id=>document.getElementById(id);
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -63,7 +66,7 @@ async function init(){
   const {data:{user},error:userError}=await db.auth.getUser();
   if(userError||!user||user.app_metadata?.role!=="admin"||user.email?.toLowerCase()!=="daivikcarwash@gmail.com")throw Error("Access denied. Ye page sirf Daivik Admin ke liye hai.");
   $("serviceDate").value=today();
-  await loadAll();message("msg","Secure Admin session verified ✓ Customer database ready.");
+  await loadAll();await loadMonthlyPlans();message("msg","Secure Admin session verified ✓ Customer database ready.");
  }catch(e){message("msg",e.message||String(e),true);$("customerList").innerHTML='<div class="empty">Admin login required. <a href="owner.html">Go to Admin Login</a></div>'}
 }
 async function loadAll(){
@@ -86,6 +89,7 @@ function fillCustomerSelect(){
  const current=$("visitCustomer").value;
  $("visitCustomer").innerHTML='<option value="">Select customer</option>'+customers.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.full_name)+' · '+esc(c.mobile)+'</option>').join("");
  if(current&&customers.some(c=>c.id===current))$("visitCustomer").value=current;
+ $("visitCustomer").onchange=()=>{if($("serviceType").value==="Monthly Package")updateMonthlyPlanChoices()};
 }
 function renderCustomers(){
  const q=$("search").value.trim().toLowerCase(),sort=$("sort").value;
@@ -133,10 +137,78 @@ function editCustomer(id){
 }
 function clearCustomerForm(){editingCustomerId=null;$("customerFormTitle").textContent="Add New Customer";["name","mobile","address","vehicleNumber","vehicleType","vehicleModel","customerRemarks"].forEach(id=>$(id).value="");message("customerMsg","")}
 function selectForVisit(id){$("visitCustomer").value=id;window.scrollTo({top:$("visitFormTitle").getBoundingClientRect().top+window.scrollY-20,behavior:"smooth"})}
+async function loadMonthlyPlans(){
+ try{
+  const response=await fetch("index.html",{cache:"no-store"});
+  if(!response.ok)throw new Error("Website pricing page could not be loaded.");
+  const html=await response.text();
+  const doc=new DOMParser().parseFromString(html,"text/html");
+  const section=doc.querySelector("#monthly");
+  if(!section)throw new Error("Monthly package section not found on website.");
+  const plans=[];
+  section.querySelectorAll(".package-card").forEach(card=>{
+   const vehicle=(card.querySelector(".package-head span")?.textContent||"").trim();
+   card.querySelectorAll(".package").forEach(item=>{
+    const name=(item.querySelector("b")?.textContent||"").replace("⭐","").trim();
+    const priceText=item.querySelector("span")?.textContent||"";
+    const match=priceText.match(/[₹]\\s*([\\d,]+)/);
+    if(vehicle&&name&&match)plans.push({vehicle,name,price:Number(match[1].replace(/,/g,"")),duration:"Monthly"});
+   });
+  });
+  const daily=section.querySelector(".daily-package");
+  if(daily){
+   const title=(daily.querySelector("h3")?.textContent||"Daily Morning Exterior Dusting").trim();
+   const priceText=daily.querySelector(".daily-price")?.textContent||"";
+   const monthly=priceText.match(/Monthly:\\s*₹\\s*([\\d,]+)/i);
+   const yearly=priceText.match(/Yearly:\\s*₹\\s*([\\d,]+)/i);
+   if(monthly)plans.push({vehicle:"Hatchback / Sedan / SUV",name:title,price:Number(monthly[1].replace(/,/g,"")),duration:"Monthly"});
+   if(yearly)plans.push({vehicle:"Hatchback / Sedan / SUV",name:title+" — Yearly",price:Number(yearly[1].replace(/,/g,"")),duration:"Yearly"});
+  }
+  monthlyPlanOptions=plans;
+  updateMonthlyPlanChoices();
+ }catch(e){
+  $("monthlyPlan").innerHTML='<option value="">Could not load website packages</option>';
+  message("visitMsg","Monthly package pricing load failed: "+e.message,true);
+ }
+}
+function getVisitVehicleGroup(){
+ const customer=customers.find(c=>c.id===$("visitCustomer").value);
+ const type=String(customer?.vehicle_type||"").toLowerCase();
+ if(type.includes("bike"))return "Bike";
+ if(type.includes("suv"))return "SUV";
+ if(type.includes("hatch")||type.includes("sedan"))return "Hatchback / Sedan";
+ return "";
+}
+function updateMonthlyPlanChoices(){
+ const select=$("monthlyPlan");if(!select)return;
+ const group=getVisitVehicleGroup();
+ const list=monthlyPlanOptions.filter(p=>p.vehicle==="Hatchback / Sedan / SUV" ? group!=="Bike" : p.vehicle==="Hatchback / Sedan" ? group==="Hatchback / Sedan" : p.vehicle==="SUV" ? group==="SUV" : p.vehicle==="Bike" ? group==="Bike" : false);
+ select.innerHTML='<option value="">Select monthly package</option>'+list.map(p=>{
+  const index=monthlyPlanOptions.indexOf(p);
+  return '<option value="'+index+'">'+esc(p.vehicle)+' · '+esc(p.name)+' · '+money(p.price)+' / '+p.duration+'</option>';
+ }).join("");
+ if(!group)select.innerHTML='<option value="">Customer vehicle type not set — update customer profile</option>';
+ updateMonthlyPlanPricing();
+}
+function toggleMonthlyPackageFields(){
+ const active=$("serviceType").value==="Monthly Package";
+ ["monthlyPlanField","monthlyDiscountField","monthlyPriceSummary"].forEach(id=>$(id).classList.toggle("hidden",!active));
+ if(active)updateMonthlyPlanChoices();
+}
+function updateMonthlyPlanPricing(){
+ const plan=monthlyPlanOptions[Number($("monthlyPlan").value)];
+ const active=$("serviceType").value==="Monthly Package";
+ if(!active)return;
+ if(!plan){$("monthlyPriceText").textContent="Select a package for this customer's vehicle type.";return}
+ const discount=Math.max(0,Number($("monthlyDiscount").value)||0);
+ const final=Math.max(0,plan.price-discount);
+ $("monthlyPriceText").textContent="Website Price: "+money(plan.price)+" · Discount: "+money(discount)+" · Final Amount: "+money(final);
+ $("amount").value=final;
+}
 async function saveVisit(){
  const customerId=$("visitCustomer").value,date=$("serviceDate").value,service=$("serviceType").value;
  if(!customerId||!date||!service){message("visitMsg","Customer, wash date aur service select karein.",true);return}
- const customer=customers.find(c=>c.id===customerId);const payload={customer_id:customerId,service_date:date,service_type:service,vehicle:$("visitVehicle").value.trim()||customer?.vehicle_number||customer?.vehicle_model||"",amount:Number($("amount").value||0),remarks:$("visitRemarks").value.trim(),source:"manual"};
+ const customer=customers.find(c=>c.id===customerId);let savedService=service,remarks=$("visitRemarks").value.trim(),received=Number($("amount").value||0);if(service==="Monthly Package"){const plan=monthlyPlanOptions[Number($("monthlyPlan").value)];if(!plan){message("visitMsg","Customer vehicle type aur monthly package select karein.",true);return}const discount=Math.max(0,Number($("monthlyDiscount").value)||0);if(discount>plan.price){message("visitMsg","Discount package price se zyada nahi ho sakta.",true);return}received=Math.max(0,plan.price-discount);savedService="Monthly Package - "+plan.vehicle+" - "+plan.name;remarks=[remarks,"Website Price: "+money(plan.price),"Discount: "+money(discount),"Final Amount: "+money(received)].filter(Boolean).join(" | ")}const payload={customer_id:customerId,service_date:date,service_type:savedService,vehicle:$("visitVehicle").value.trim()||customer?.vehicle_number||customer?.vehicle_model||"",amount:received,remarks,source:"manual"};
  try{
   const result=editingVisitId?await db.from("daivik_crm_service_history").update(payload).eq("id",editingVisitId):await db.from("daivik_crm_service_history").insert(payload);
   if(result.error)throw result.error;
@@ -148,7 +220,7 @@ function editVisit(id){
  if(!found)return;editingVisitId=id;$("visitFormTitle").textContent="Edit Wash / Service Entry";$("visitCustomer").value=found.customer_id;$("serviceDate").value=found.service_date||today();$("serviceType").value=found.service_type||"";$("amount").value=found.amount||0;$("visitVehicle").value=found.vehicle||"";$("visitRemarks").value=found.remarks||"";
  window.scrollTo({top:$("visitFormTitle").getBoundingClientRect().top+window.scrollY-20,behavior:"smooth"});message("visitMsg","Entry loaded. Save Wash Entry to update it.");
 }
-function clearVisitForm(){editingVisitId=null;$("visitFormTitle").textContent="Add Wash / Service Entry";$("serviceDate").value=today();["visitCustomer","serviceType","amount","visitVehicle","visitRemarks"].forEach(id=>$(id).value="");message("visitMsg","")}
+function clearVisitForm(){editingVisitId=null;$("visitFormTitle").textContent="Add Wash / Service Entry";$("serviceDate").value=today();["visitCustomer","serviceType","amount","visitVehicle","visitRemarks","monthlyPlan"].forEach(id=>$(id).value="");$("monthlyDiscount").value="0";toggleMonthlyPackageFields();message("visitMsg","")}
 async function deleteVisit(id){if(!confirm("Is wash entry ko permanently delete karein?"))return;const {error}=await db.from("daivik_crm_service_history").delete().eq("id",id);if(error){message("msg","Delete failed: "+error.message,true);return}await loadAll();message("msg","Wash entry deleted ✓")}
 async function deleteCustomer(id){const c=customers.find(x=>x.id===id);if(!c||!confirm(c.full_name+" aur unki saari service history permanently delete ho jayegi. Continue?"))return;const {error}=await db.from("daivik_crm_customers").delete().eq("id",id);if(error){message("msg","Delete failed: "+error.message,true);return}await loadAll();message("msg","Customer and linked service history deleted ✓")}
 function parseQuickEntry(){
